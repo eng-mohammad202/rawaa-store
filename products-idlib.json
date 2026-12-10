@@ -1,0 +1,110 @@
+[
+  {
+    "id": "idlib1",
+    "name": "أرز",
+    "price": 11667,
+    "description": "1 كغ — سعر مرجعي من سوق سرمدا",
+    "image": "",
+    "active": true,
+    "emoji": "🍚"
+  },
+  {
+    "id": "idlib2",
+    "name": "سكر",
+    "price": 12000,
+    "description": "1 كغ — سعر مرجعي من سوق سرمدا",
+    "image": "",
+    "active": true,
+    "emoji": "🧂"
+  },
+  {
+    "id": "idlib3",
+    "name": "طحين",
+    "price": 8900,
+    "description": "1 كغ — سعر مرجعي من سوق سرمدا",
+    "image": "",
+    "active": true,
+    "emoji": "🌾"
+  },
+  {
+    "id": "idlib4",
+    "name": "معكرونة سباغيتي",
+    "price": 13333,
+    "description": "1 كغ — سعر مرجعي من سوق سرمدا",
+    "image": "",
+    "active": true,
+    "emoji": "🍝"
+  },
+  {
+    "id": "idlib5",
+    "name": "زيت نباتي",
+    "price": 32000,
+    "description": "1 ليتر — سعر مرجعي من سوق سرمدا",
+    "image": "",
+    "active": true,
+    "emoji": "🌻"
+  },
+  {
+    "id": "idlib6",
+    "name": "عدس",
+    "price": 16333,
+    "description": "1 كغ — سعر مرجعي من سوق سرمدا",
+    "image": "",
+    "active": true,
+    "emoji": "🫘"
+  },
+  {
+    "id": "idlib7",
+    "name": "حمص",
+    "price": 13667,
+    "description": "1 كغ — سعر مرجعي من سوق سرمدا",
+    "image": "",
+    "active": true,
+    "emoji": "🫘"
+  },
+  {
+    "id": "idlib8",
+    "name": "تونة معلبة",
+    "price": 12833,
+    "description": "160 غ — سعر مرجعي من سوق سرمدا",
+    "image": "",
+    "active": true,
+    "emoji": "🐟"
+  },
+  {
+    "id": "idlib9",
+    "name": "برغل",
+    "price": 11333,
+    "description": "1 كغ — سعر مرجعي من سوق سرمدا",
+    "image": "",
+    "active": true,
+    "emoji": "🌾"
+  },
+  {
+    "id": "idlib10",
+    "name": "تمر",
+    "price": 33500,
+    "description": "1 كغ — سعر مرجعي من سوق سرمدا",
+    "image": "",
+    "active": true,
+    "emoji": "🌴"
+  },
+  {
+    "id": "idlib11",
+    "name": "صابون",
+    "price": 4167,
+    "description": "قالب — سعر مرجعي من سوق سرمدا",
+    "image": "",
+    "active": true,
+    "emoji": "🧼"
+  },
+  {
+    "id": "idlib12",
+    "name": "مياه شرب",
+    "price": 4000,
+    "description": "1.5 ليتر — سعر مرجعي من سوق سرمدا",
+    "image": "",
+    "active": true,
+    "emoji": "💧"
+  }
+]
