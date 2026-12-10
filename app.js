@@ -1,4 +1,5 @@
 const {firebaseConfig,currency}=globalThis.RAWAA_CONFIG;
+const localDemo=['localhost','127.0.0.1','[::1]'].includes(location.hostname);
 const $=id=>document.getElementById(id), main=$('main'), dialog=$('dialog'), form=$('form');
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=x=>`${Number(x||0).toLocaleString('ar-SY')} ${currency}`;
@@ -28,8 +29,8 @@ const sampleCats=['ورد وزهور','أكواب','ديكور','شموع وعط
 function normalizeCategories(){data.categories=Array.isArray(data.categories)?data.categories:[];for(const [i,name] of defaultCats.entries())if(!data.categories.some(c=>c.name===name))data.categories.push({id:'default-cat-'+i,name});data.products=data.products.map(p=>({...p,category:(!p.category||p.category==='هدايا')&&/^p(?:[1-9]|1[0-2])$/.test(p.id)?sampleCats[Number(p.id.slice(1))-1]:p.category||'هدايا'}));}
 const categoryNames=()=>[...new Set([...data.categories.map(c=>c.name),...data.products.map(p=>p.category)].filter(Boolean))];
 const customerKey=v=>String(v??'').trim().replace(/[٠-٩]/g,x=>'٠١٢٣٤٥٦٧٨٩'.indexOf(x)).replace(/[۰-۹]/g,x=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(x)).replace(/[\s()-]/g,'');
-const sameCustomer=o=>!!user&&customerKey(o.customer)===customerKey(user.uid);
-function countFor(id){return new Set(data.orders.filter(o=>customerKey(o.customer)===customerKey(id)&&o.status==='done').map(o=>o.id)).size;}
+const sameCustomer=o=>!!user&&(remote?o.customer===user.uid:customerKey(o.customer)===customerKey(user.uid));
+function countFor(id){return new Set(data.orders.filter(o=>(remote?o.customer===id:customerKey(o.customer)===customerKey(id))&&o.status==='done').map(o=>o.id)).size;}
 function toast(t){$('toast').textContent=t;$('toast').style.display='block';clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('toast').style.display='none',3500)}
 function localLoad(){
   try{
@@ -62,6 +63,7 @@ function modal(title,html,handler){
 const completed=()=>user?Math.max(countFor(user.uid),Number(data.customers[user.uid]?.count)||0):0; const pending=()=>data.orders.filter(o=>sameCustomer(o)&&!['done','cancelled'].includes(o.status)).length; const effective=p=>{let o=data.offers.filter(o=>o.active&&o.productId===p.id&&o.end>=date().slice(0,10)&&o.start<=date().slice(0,10)&&o.sale>0&&o.sale<p.price);return Math.min(p.price,...o.map(x=>x.sale))}; const delivery=()=>Number(data.store?.delivery||0); const coupon=()=>data.coupons.find(c=>c.active&&c.code===couponCode&&c.end>=date().slice(0,10));
 const card=()=>`<div class="loyalty"><div class="tag">RAWAA REWARDS</div><h2>بطاقة رُواء للولاء</h2><p>${esc(user?.name||user?.email||'ضيف رُواء')}</p><div class="stamps">${Array.from({length:8},(_,i)=>`<div class="stamp ${i<completed()%8?'filled':''}">${i<completed()%8?'✓':i===7?'★':i+1}</div>`).join('')}</div><p>${completed()%8} / 8 — ${completed()%8===7?'خصمك جاهز للطلب القادم':'كل طلب مكتمل يقرّبك من مكافأتك'}</p><strong>خصم ${data.discount}% على الشراء الثامن</strong><p>طلبات بانتظار التأكيد: ${pending()} | إجمالي المشتريات المكتملة: ${completed()}</p><small>يضاف الختم فور تأكيد التسليم، ولا يحتسب الطلب الملغى.</small></div>`;
 function login(){
+  if(!remote&&!localDemo)return toast('تسجيل الحساب غير متاح قبل ربط قاعدة البيانات.');
   modal(remote?'تسجيل الدخول / إنشاء حساب':'تسجيل زبون تجريبي',
     remote
       ? fields('email','البريد الإلكتروني','email','','required')+fields('password','كلمة المرور','password','','required minlength="6"')+`<label><span>نوع العملية</span><select name="mode"><option value="login">تسجيل الدخول</option><option value="register">إنشاء حساب</option></select></label>`
@@ -91,11 +93,13 @@ function shop(){
 function items(){return Object.entries(cart).map(([id,qty])=>({p:data.products.find(p=>p.id===id&&p.active),qty})).filter(x=>x.p&&x.qty>0)}
 function cartView(){
   let list=items(),total=list.reduce((s,x)=>s+effective(x.p)*x.qty,0);
-  return `<h1>سلة المشتريات</h1><div class="panel">${list.map(({p,qty})=>`<div class="bar"><div><strong>${esc(p.name)}</strong><div>${money(effective(p))} × ${qty}</div></div><div class="actions"><button data-add="${esc(p.id)}">+</button><button class="secondary" data-minus="${esc(p.id)}">−</button></div></div>`).join('')||'السلة فارغة'}<hr><h3>المجموع قبل الخصم: ${money(total)}</h3>${user&&completed()%8===7?`<p>خصم متوقع: ${money(Math.round(total*data.discount/100))}</p>`:''}<p>أجرة التوصيل: ${money(delivery())}</p><label>كوبون الخصم<input id="couponInput" value="${esc(couponCode)}"></label><button id="applyCoupon" class="secondary">تطبيق الكوبون</button><p>${coupon()?"كوبون فعال: "+coupon().percent+"%":""}</p><h3>الإجمالي المتوقع: ${money(Math.round((total-Math.round(total*(coupon()?.percent||0)/100))*(user&&completed()%8===7?1-data.discount/100:1))+delivery())}</h3><button id="checkout" ${list.length?'':'disabled'}>إرسال الطلب</button><p class="muted">الدفع عند الاستلام؛ يتم تأكيد الخصم وإضافة ختم الولاء عند إتمام الطلب.</p></div>${user?card():''}`;
+  return `<h1>سلة المشتريات</h1><div class="panel">${list.map(({p,qty})=>`<div class="bar"><div><strong>${esc(p.name)}</strong><div>${money(effective(p))} × ${qty}</div></div><div class="actions"><button data-add="${esc(p.id)}">+</button><button class="secondary" data-minus="${esc(p.id)}">−</button></div></div>`).join('')||'السلة فارغة'}<hr><h3>المجموع قبل الخصم: ${money(total)}</h3>${user&&completed()%8===7?`<p>خصم متوقع: ${money(Math.round(total*data.discount/100))}</p>`:''}<p>أجرة التوصيل: ${money(delivery())}</p><label>كوبون الخصم<input id="couponInput" value="${esc(couponCode)}"></label><button id="applyCoupon" class="secondary">تطبيق الكوبون</button><p>${coupon()?"كوبون فعال: "+coupon().percent+"%":""}</p><h3>الإجمالي المتوقع: ${money(Math.round((total-Math.round(total*(coupon()?.percent||0)/100))*(user&&completed()%8===7?1-data.discount/100:1))+delivery())}</h3><button id="checkout" ${list.length&&(remote||localDemo)?'':'disabled'}>إرسال الطلب</button><p class="muted">الدفع عند الاستلام؛ السعر والمخزون يؤكدان عند مراجعة المدير، وختم الولاء عند التسليم.</p></div>${user?card():''}`;
 }
 function checkout(){
+  if(!remote&&!localDemo)return toast('الطلبات غير متاحة حتى يتم ربط المتجر بقاعدة البيانات.');
   if(!user)return login();
   if(!items().length)return;
+  if(remote&&items().length>20)return toast('الحد الأقصى 20 صنفاً لكل طلب');
   modal('بيانات الطلب',fields('name','الاسم','text',user.name||'','required')+fields('phone','الهاتف','tel',remote?'':user.uid,'required')+fields('region','المنطقة','text','','required')+fields('address','عنوان التسليم','text','','required'),async fd=>{
     const f={name:fd.get('name'),phone:fd.get('phone'),address:fd.get('address'),region:fd.get('region'),coupon:couponCode};
     if(remote){await remote.order(f,items())}
@@ -110,6 +114,7 @@ function checkout(){
 const statuses={pending:'قيد المراجعة',preparing:'قيد التجهيز',shipping:'قيد التوصيل',done:'تم التسليم',cancelled:'ملغى'};
 function table(headers,rows){return `<div class="panel scroll"><table><thead><tr>${headers.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>${rows.length?'':'<p class="muted">لا توجد سجلات</p>'}</div>`}
 function adminView(){
+  if(!remote&&!localDemo)return `<div class="panel"><h1>الإدارة غير متاحة</h1><p>يلزم إعداد الاتصال الآمن بقاعدة البيانات أولاً.</p><a href="index.html">العودة للمتجر</a></div>`;
   if(!admin)return `<div class="panel"><h1>لوحة المدير</h1><p>${remote?'سجّل الدخول بحساب مدير مصرح له.':'وضع تجريبي محلي، غير محمي ولا يصلح لبيانات حقيقية.'}</p><button id="adminLogin">${remote?'تسجيل الدخول':'فتح لوحة العرض التجريبية'}</button></div>`;
   let inc=data.orders.filter(o=>o.status==='done').reduce((s,o)=>s+(o.paid||0),0),out=data.expenses.reduce((s,e)=>s+e.amount,0);
   return `<div class="admin-layout"><aside class="panel"><h3>إدارة رُواء</h3>${adminPages.map(([k,f,v])=>`<a class="side-link ${tab===k?'selected':''}" href="${f}.html">${v}</a>`).join('')}<a class="switch-view" href="index.html">← عرض المتجر</a><button id="logout" class="secondary">خروج الإدارة</button></aside><section class="admin-main"><div class="bar"><h1>${adminPages.find(x=>x[0]===tab)?.[2]||'لوحة الإدارة'}</h1>${tab==='products'?'<button id="newProduct">+ إضافة منتج</button>':['offers'].includes(tab)?'<button id="newContent">+ إضافة '+'عرض'+'</button>':tab==='expenses'?'<button id="newExpense">+ إضافة مصروف</button>':['income','orders'].includes(tab)?'<button id="export" class="secondary">تصدير CSV</button>':''}</div>${tab==='dashboard'?`<div class="grid"><div class="stat">الواردات<strong>${money(inc)}</strong></div><div class="stat">الصادرات<strong>${money(out)}</strong></div><div class="stat">صافي النقد<strong>${money(inc-out)}</strong></div><div class="stat">🔔 طلبات جديدة<strong>${data.orders.filter(o=>o.status==='pending').length}</strong></div><div class="stat">المنتجات<strong>${data.products.length}</strong></div><div class="stat">العروض<strong>${data.offers.length}</strong></div></div>`:adminTab()}</section></div>`
@@ -121,14 +126,15 @@ function adminTab(){
   if(tab==='reports'){let done=data.orders.filter(o=>o.status==='done'),sum=os=>os.reduce((n,o)=>n+(o.paid||0),0),cost=done.reduce((n,o)=>n+o.lines.reduce((m,l)=>m+(l.cost||0)*l.qty,0),0);return `<div class="grid"><div class="stat">مبيعات اليوم<strong>${money(sum(done.filter(o=>o.completedAt?.slice(0,10)===date().slice(0,10))))}</strong></div><div class="stat">مبيعات الشهر<strong>${money(sum(done.filter(o=>o.completedAt?.slice(0,7)===date().slice(0,7))))}</strong></div><div class="stat">ربح تقديري بعد تكلفة البضاعة والمصروفات<strong>${money(sum(done)-cost-data.expenses.reduce((n,e)=>n+e.amount,0))}</strong></div></div><p>تقديري حسب التكاليف المدخلة؛ لا تدخل تكلفة البضاعة مرتين.</p>`}
 
   if(['offers'].includes(tab))return table(['العنوان','المحتوى','الحالة','الإجراء'],data[tab].map(p=>`<tr><td>${esc(p.name)}</td><td>${esc(p.description)}</td><td>${p.active?'منشور':'مخفي'}</td><td><button data-editcontent="${esc(p.id)}">تعديل</button> <button class="danger" data-delete="${esc(p.id)}">حذف</button></td></tr>`));
-  if(tab==='orders')return table(['الزبون','الهاتف والعنوان','المنتجات','المجموع','الحالة','الإجراء'],data.orders.map(o=>`<tr><td>${esc(o.name)}</td><td>${esc(o.phone)}<br>${esc(o.address)}</td><td>${o.lines.map(l=>`${esc(l.name)} × ${l.qty}`).join('<br>')}</td><td>${money(o.paid??o.total)}</td><td>${statuses[o.status]}</td><td>${!['done','cancelled'].includes(o.status)?`<button data-progress="${esc(o.id)}">المرحلة التالية</button> <button data-done="${esc(o.id)}">تأكيد التسليم + ختم الولاء</button> <button class="secondary" data-cancel="${esc(o.id)}">إلغاء</button>`:`<button data-invoice="${esc(o.id)}">فاتورة</button>`}</td></tr>`));
+  if(tab==='orders')return table(['الزبون','الهاتف والعنوان','المنتجات','المجموع','الحالة','الإجراء'],data.orders.map(o=>`<tr><td>${esc(o.name)}</td><td>${esc(o.phone)}<br>${esc(o.address)}</td><td>${o.lines.map(l=>`${esc(l.name)} × ${l.qty}`).join('<br>')}</td><td>${o.status==='pending'&&o.total==null?'بانتظار تأكيد السعر':money(o.paid??o.total)}</td><td>${statuses[o.status]}</td><td>${!['done','cancelled'].includes(o.status)?`<button data-progress="${esc(o.id)}">المرحلة التالية</button> <button data-done="${esc(o.id)}">تأكيد التسليم + ختم الولاء</button> <button class="secondary" data-cancel="${esc(o.id)}">إلغاء</button>`:`<button data-invoice="${esc(o.id)}">فاتورة</button>`}</td></tr>`));
+  if(tab==='products'&&remote&&!data.products.length)return '<p class="panel">قاعدة المنتجات السحابية فارغة. اضغط إضافة منتج لبدء المتجر.</p>';
   if(tab==='products')return table(['المنتج','السعر','المعلومات','الحالة','إجراء'],data.products.map(p=>`<tr><td>${esc(p.name)}</td><td>${money(p.price)}</td><td>${esc(p.description)}</td><td>${p.active?'ظاهر':'مخفي'}</td><td><button data-edit="${esc(p.id)}">تعديل</button> <button class="danger" data-delete="${esc(p.id)}">حذف</button></td></tr>`));
   if(tab==='income')return table(['التاريخ','الزبون','قبل الخصم','الخصم','المقبوض'],data.orders.filter(o=>o.status==='done').map(o=>`<tr><td>${esc((o.completedAt||'').slice(0,10))}</td><td>${esc(o.name)}</td><td>${money(o.total)}</td><td>${money((o.total||0)-(o.paid||0))}</td><td>${money(o.paid)}</td></tr>`));
   if(tab==='expenses')return table(['التاريخ','البيان','المبلغ'],data.expenses.map(e=>`<tr><td>${esc(e.date)}</td><td>${esc(e.note)}</td><td>${money(e.amount)}</td></tr>`));
   return `<div class="panel"><p>نسبة الخصم للطلب الثامن: ${data.discount}%</p><button id="discount">تعديل الخصم</button> <button id="storeSettings">إعدادات الواجهة والتوصيل</button> <button id="backup">نسخة احتياطية JSON</button></div>`
 }
 async function mutate(kind,obj){
-  if(!admin)throw new Error("غير مصرح");
+  if(!admin||(!remote&&!localDemo))throw new Error("غير مصرح");
   if(remote){await remote.mutate(kind,obj);return}
   if(kind==='content'){if(obj.start>obj.end)throw new Error('تاريخ النهاية قبل البداية');data[obj.collection]=data[obj.collection].filter(p=>p.id!==obj.id);data[obj.collection].unshift(obj)}
   if(kind==='delete'&&obj.collection==='products'&&data.orders.some(o=>!['done','cancelled'].includes(o.status)&&o.lines.some(l=>l.id===obj.id)))throw new Error('يوجد طلب غير مكتمل لهذا المنتج'); if(kind==='delete')data[obj.collection]=data[obj.collection].filter(p=>p.id!==obj.id);
@@ -206,9 +212,9 @@ function exportCSV(){
   let a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));a.download=`rawaa-${tab}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
 }
 let lastPending=null;function render(){if(admin&&page==='admin'){const n=data.orders.filter(o=>o.status==='pending').length;if(lastPending!==null&&n>lastPending)toast('🔔 وصل طلب جديد');lastPending=n;}
-  if($('accountLink'))$('accountLink').innerHTML=page==='admin'?'<a class="switch-view" href="index.html">← العودة للمتجر</a>':`${admin?'<a class="switch-view" href="admin.html">⚙ لوحة الإدارة</a>':'<a class="manager-link" href="admin.html">دخول المدير</a>'}<button id="${user?'customerLogout':'login'}" class="secondary">${user?'خروج الزبون':'حسابي'}</button>`; if($('contactLinks'))$('contactLinks').innerHTML=[['whatsapp','واتساب'],['instagram','إنستغرام']].filter(([k])=>/^https:\/\//.test(data.store?.[k]||'')).map(([k,n])=>`<a href="${esc(data.store[k])}" target="_blank" rel="noopener">${n}</a>`).join('') || '<p class="footer-contact-placeholder">سيتم إضافة روابط التواصل قريباً.</p>'; if($('count'))$('count').textContent=Object.values(cart).reduce((a,b)=>a+b,0);
-  main.innerHTML=(!remote&&page==='admin'?'<p class="notice">وضع تجريبي محلي — البيانات لا تتزامن بين الأجهزة.</p>':'')+
-  ({shop,offers:()=>contentView('offers'),cart:cartView,admin:adminView,loyalty:()=>`<h1>مكافآت رُواء</h1>${user?card()+`<button id="customerLogout" class="secondary">تسجيل الخروج</button><h2>طلباتي</h2>${table(['التاريخ','الحالة','المبلغ'],data.orders.filter(sameCustomer).map(o=>`<tr><td>${esc(o.date.slice(0,10))}</td><td>${statuses[o.status]}</td><td>${money(o.paid??o.total)}</td></tr>`))}`:card()+'<button id="login">سجّل الدخول للحصول على بطاقتك</button>'}`}[page])();
+  if($('accountLink'))$('accountLink').innerHTML=page==='admin'?'<a class="switch-view" href="index.html">← العودة للمتجر</a>':`${admin?'<a class="switch-view" href="admin.html">⚙ لوحة الإدارة</a>':''}<button id="${user?'customerLogout':'login'}" class="secondary">${user?'خروج الزبون':'حسابي'}</button>`; if($('contactLinks'))$('contactLinks').innerHTML=[['whatsapp','واتساب'],['instagram','إنستغرام']].filter(([k])=>/^https:\/\//.test(data.store?.[k]||'')).map(([k,n])=>`<a href="${esc(data.store[k])}" target="_blank" rel="noopener">${n}</a>`).join('') || '<p class="footer-contact-placeholder">سيتم إضافة روابط التواصل قريباً.</p>'; if($('count'))$('count').textContent=Object.values(cart).reduce((a,b)=>a+b,0);
+  main.innerHTML=(!remote&&!localDemo&&page!=='admin'?'<p class="notice">المتجر للعرض حالياً؛ استقبال الطلبات متوقف حتى تفعيل الاتصال بالخادم.</p>':'')+(!remote&&page==='admin'?'<p class="notice">وضع تجريبي محلي — البيانات لا تتزامن بين الأجهزة.</p>':'')+
+  ({shop,offers:()=>contentView('offers'),cart:cartView,admin:adminView,loyalty:()=>`<h1>مكافآت رُواء</h1>${user?card()+`<button id="customerLogout" class="secondary">تسجيل الخروج</button><h2>طلباتي</h2>${table(['التاريخ','الحالة','المبلغ'],data.orders.filter(sameCustomer).map(o=>`<tr><td>${esc(o.date.slice(0,10))}</td><td>${statuses[o.status]}</td><td>${o.status==='pending'&&o.total==null?'بانتظار تأكيد السعر':money(o.paid??o.total)}</td></tr>`))}`:card()+'<button id="login">سجّل الدخول للحصول على بطاقتك</button>'}`}[page])();
   if($('categoryFilter'))$('categoryFilter').onchange=e=>{category=e.target.value;render()}; if($('search'))$('search').oninput=e=>{search=e.target.value;let pos=e.target.selectionStart;render();$('search').focus();$('search').setSelectionRange(pos,pos)}
 }
 document.addEventListener('click',async e=>{
@@ -222,7 +228,7 @@ document.addEventListener('click',async e=>{
     if(d.add||d.minus)saveCart();
     if(b.id==='login')return login();
     if(b.id==='checkout')return checkout();
-    if(b.id==='adminLogin'){if(remote)return login();admin=true;sessionStorage.setItem(key+'-admin','yes')}
+    if(b.id==='adminLogin'){if(remote)return login();if(!localDemo)return;admin=true;sessionStorage.setItem(key+'-admin','yes')}
     if(b.id==='customerLogout'){if(remote)await remote.logout();else{user=null;localStorage.removeItem(key+'-user')}render();return}
     if(b.id==='logout'){if(remote)await remote.logout();else{if(page!=='admin'){user=null;localStorage.removeItem(key+'-user')}admin=false;sessionStorage.removeItem(key+'-admin')}go('shop');return}
     if(b.id==='newContent'&&admin)return contentModal();
@@ -232,7 +238,8 @@ document.addEventListener('click',async e=>{
     if(d.edit&&admin)return productModal(data.products.find(p=>p.id===d.edit));
     if(b.id==='newExpense'&&admin)return modal('إضافة مصروف',fields('note','البيان','text','','required')+fields('amount','المبلغ','number','','required min="1" step="1"')+fields('date','التاريخ','date',date().slice(0,10),'required'),async fd=>mutate('expense',{id:uid(),note:fd.get('note'),amount:Math.round(Number(fd.get('amount')||0)),date:fd.get('date')}));
     if(b.id==='discount'&&admin)return modal('نسبة الخصم',fields('value','النسبة %','number',data.discount,'required min="0" max="100" step="1"'),async fd=>mutate('discount',{value:Number(fd.get('value'))}));
-    if(d.done&&admin&&confirm('تأكيد استلام المبلغ وإتمام الطلب؟')){await mutate('done',{id:d.done});toast('تم التسليم واحتساب ختم الولاء');}
+    if(d.done&&admin&&remote&&data.orders.find(o=>o.id===d.done)?.status==='pending')return toast('اضغط المرحلة التالية أولاً لتأكيد السعر والمخزون');
+    if(d.done&&admin&&confirm('تأكيد التسليم واحتساب المبلغ والولاء؟')){await mutate('done',{id:d.done});toast('تم التسليم واحتساب ختم الولاء');}
     if(d.cancel&&admin&&confirm('إلغاء الطلب؟'))await mutate('cancel',{id:d.cancel});
     if(b.id==='export'&&admin)exportCSV();
     render();
@@ -242,15 +249,15 @@ async function boot(){
   try{cart=JSON.parse(sessionStorage.getItem(key+'-cart'))||{}}catch{}
   if(firebaseConfig){
     try{
-      const {connect}=await import('./firebase.js');
+      const {connect}=await import('./firebase.js?v=10-spark');
       remote=await connect(firebaseConfig,({nextData,nextUser,nextAdmin})=>{if(nextData){data={...data,...nextData};normalizeCategories();}if(nextUser!==undefined)user=nextUser;if(nextAdmin!==undefined)admin=nextAdmin;render()},toast)
     }catch(e){main.textContent='تعذر الاتصال بالخادم. تحقق من إعدادات Firebase.';throw e}
-  }else localLoad();
+  }else if(localDemo)localLoad();else {data.products=samples.map(p=>({...p,stock:20,cost:0}));normalizeCategories();admin=false;user=null;}
   render();
 }
-window.addEventListener('storage',e=>{if(!remote&&(e.key===key||e.key===key+'-user')){localLoad();render()}});window.addEventListener('pageshow',()=>{if(!firebaseConfig){localLoad();render()}}); boot();
+window.addEventListener('storage',e=>{if(localDemo&&!remote&&(e.key===key||e.key===key+'-user')){localLoad();render()}});window.addEventListener('pageshow',()=>{if(localDemo&&!firebaseConfig){localLoad();render()}}); boot();
 
 function entryModal(x={}){let c=tab;modal('إدارة '+(c==='coupons'?'الكوبون':'التصنيف'),c==='categories'?fields('name','اسم التصنيف','text',x.name,'required'):fields('code','الرمز','text',x.code,'required')+fields('percent','الخصم %','number',x.percent||10,'required min="1" max="100"')+fields('end','نهاية الصلاحية','date',x.end||date().slice(0,10),'required'),async f=>mutate('entry',c==='categories'?{collection:c,id:x.id||uid(),name:f.get('name')}:{collection:c,id:x.id||uid(),code:String(f.get('code')).trim().toUpperCase(),percent:Number(f.get('percent')),end:f.get('end'),active:true}))}
 function storeModal(){let x=data.store||{};modal('إعدادات المتجر',fields('headline','عنوان الواجهة','text',x.headline)+fields('description','وصف المتجر','text',x.description)+fields('delivery','أجرة التوصيل','number',x.delivery||0,'min="0"')+fields('whatsapp','رابط واتساب','url',x.whatsapp)+fields('instagram','رابط إنستغرام','url',x.instagram)+`<label>صورة الواجهة<input type="file" name="bannerFile" accept="image/*"></label>`,async f=>{let obj=Object.fromEntries(f);delete obj.bannerFile;obj.banner=f.get('bannerFile')?.size?await readFileAsDataURL(f.get('bannerFile')):x.banner||'';obj.delivery=Number(f.get('delivery'));await mutate('store',obj)})}
 function backup(){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));a.download='rawaa-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
-function invoice(id){let o=data.orders.find(o=>o.id===id);if(!o)return;let w=window.open('','_blank');if(!w)return toast('اسمح بالنوافذ المنبثقة');w.document.write(`<html dir="rtl"><title>فاتورة RAWAA</title><h1>فاتورة رُواء</h1><p>${esc(o.id)} — ${esc(o.name)}</p>${o.lines.map(l=>`<p>${esc(l.name)} × ${l.qty} — ${money(l.price*l.qty)}</p>`).join('')}<h3>الإجمالي: ${money(o.paid??o.total)}</h3><p>${statuses[o.status]}</p></html>`);w.document.close();w.print()}
+function invoice(id){let o=data.orders.find(o=>o.id===id);if(!o)return;let w=window.open('','_blank');if(!w)return toast('اسمح بالنوافذ المنبثقة');w.document.write(`<html dir="rtl"><title>فاتورة RAWAA</title><h1>فاتورة رُواء</h1><p>${esc(o.id)} — ${esc(o.name)}</p>${o.lines.map(l=>`<p>${esc(l.name)} × ${l.qty} — ${money(l.price*l.qty)}</p>`).join('')}<h3>الإجمالي: ${o.status==='pending'&&o.total==null?'بانتظار تأكيد السعر':money(o.paid??o.total)}</h3><p>${statuses[o.status]}</p></html>`);w.document.close();w.print()}

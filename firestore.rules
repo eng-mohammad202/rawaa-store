@@ -1,15 +1,69 @@
 rules_version = '2';
 service cloud.firestore {
- match /databases/{database}/documents {
-  function signed(){return request.auth != null;}
-  function admin(){return signed() && request.auth.token.admin == true;}
-  match /products/{id} {allow read: if resource.data.active == true || admin(); allow write: if false;}
-  match /coupons/{id} {allow read: if resource.data.active == true || admin(); allow write: if false;}
-  match /categories/{id} {allow read: if true; allow write: if false;}
-  match /offers/{id} {allow read: if resource.data.active == true || admin(); allow write: if false;}
-  match /settings/{id} {allow read: if id == 'store'; allow write: if false;}
-  match /orders/{id} {allow read: if admin() || (signed() && resource.data.customer == request.auth.uid); allow write: if false;}
-  match /customers/{id} {allow read: if signed() && (request.auth.uid == id || admin()); allow write: if false;}
-  match /expenses/{id} {allow read: if admin(); allow write: if false;}
- }
+  match /databases/{database}/documents {
+    function signed() { return request.auth != null; }
+    function admin() { return signed() && request.auth.token.get('admin', false) == true; }
+    function str(v, max) { return v is string && v.size() > 0 && v.size() <= max; }
+    function validAt(items, i) {
+      return i >= items.size() || (items[i] is map &&
+        items[i].keys().hasAll(['id','qty']) && items[i].keys().hasOnly(['id','qty']) &&
+        items[i].id is string && items[i].id.matches('^[a-zA-Z0-9_-]{1,100}$') &&
+        items[i].qty is int && items[i].qty >= 1 && items[i].qty <= 100);
+    }
+    function validOrder(d) {
+      return signed() &&
+        d.keys().hasAll(['customer','name','phone','region','address','coupon','items','status','createdAt']) &&
+        d.keys().hasOnly(['customer','name','phone','region','address','coupon','items','status','createdAt']) &&
+        d.customer == request.auth.uid && d.status == 'pending' && d.createdAt == request.time &&
+        str(d.name,200) && str(d.phone,40) && str(d.region,100) && str(d.address,500) &&
+        d.coupon is string && d.coupon.size() <= 40 &&
+        d.items is list && d.items.size() >= 1 && d.items.size() <= 20 &&
+          validAt(d.items, 0) &&
+          validAt(d.items, 1) &&
+          validAt(d.items, 2) &&
+          validAt(d.items, 3) &&
+          validAt(d.items, 4) &&
+          validAt(d.items, 5) &&
+          validAt(d.items, 6) &&
+          validAt(d.items, 7) &&
+          validAt(d.items, 8) &&
+          validAt(d.items, 9) &&
+          validAt(d.items, 10) &&
+          validAt(d.items, 11) &&
+          validAt(d.items, 12) &&
+          validAt(d.items, 13) &&
+          validAt(d.items, 14) &&
+          validAt(d.items, 15) &&
+          validAt(d.items, 16) &&
+          validAt(d.items, 17) &&
+          validAt(d.items, 18) &&
+          validAt(d.items, 19);
+    }
+    match /products/{id} {
+      allow read: if admin() || resource.data.active == true;
+      allow write: if admin();
+    }
+    match /offers/{id} {
+      allow read: if admin() || resource.data.active == true;
+      allow write: if admin();
+    }
+    match /coupons/{id} {
+      allow read: if admin() || resource.data.active == true;
+      allow write: if admin();
+    }
+    match /categories/{id} { allow read: if true; allow write: if admin(); }
+    match /settings/{id} { allow read: if id == 'store'; allow write: if admin() && id == 'store'; }
+    match /orders/{id} {
+      allow read: if admin() || (signed() && resource.data.customer == request.auth.uid);
+      allow create: if admin() || validOrder(request.resource.data);
+      allow update, delete: if admin();
+    }
+    match /customers/{id} {
+      allow read: if admin() || (signed() && request.auth.uid == id);
+      allow write: if admin();
+    }
+    match /expenses/{id} { allow read, write: if admin(); }
+    match /productCosts/{id} { allow read, write: if admin(); }
+    match /orderCosts/{id} { allow read, write: if admin(); }
+  }
 }
