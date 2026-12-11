@@ -825,30 +825,108 @@ dialog {
         height: 180px;
     }
 }
+/* ترتيب المنتجات */
+.grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 16px;
+    align-items: stretch;
+}
+
+/* بطاقة المنتج */
+.product {
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    margin: 0;
+    overflow: hidden;
+    border-radius: 14px;
+}
+
+/* توحيد مساحة الصور دون قص */
 .product img {
+    display: block;
     width: 100%;
-    height: 280px;
+    height: 250px;
     object-fit: contain;
     object-position: center;
-    background-color: #f8f4ed;
+    background: #fff;
 }
 
-.grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+/* معلومات المنتج */
+.product .body {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    gap: 5px;
+    padding: 12px;
 }
 
-@media (max-width: 1024px) {
-    .grid {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
+.product .body > * {
+    margin: 0 !important;
 }
 
+.product h3 {
+    font-size: 17px;
+    line-height: 1.4;
+}
+
+.product p {
+    font-size: 13px;
+    line-height: 1.4;
+}
+
+.product .price {
+    font-size: 20px;
+    font-weight: bold;
+    color: #70243D;
+}
+
+.product button {
+    width: 100%;
+    padding: 8px;
+}
+
+/* تنسيق الموبايل */
 @media (max-width: 600px) {
     .grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
     }
 
     .product img {
         height: 180px;
+    }
+
+    .product .body {
+        padding: 8px;
+        gap: 4px;
+    }
+
+    .product h3 {
+        font-size: 15px;
+    }
+
+    .product .price {
+        font-size: 17px;
+    }
+}
+/* صور المنتجات بدون فراغات بيضاء */
+.product img {
+    display: block !important;
+    width: 100% !important;
+    height: 280px !important;
+    object-fit: cover !important;
+    object-position: center !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border: none !important;
+    border-radius: 14px 14px 0 0;
+}
+
+/* تنسيق الصور على الموبايل */
+@media (max-width: 600px) {
+    .product img {
+        height: 200px !important;
     }
 }
