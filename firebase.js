@@ -8,6 +8,7 @@ const validId=v=>{if(typeof v!=='string'||!/^[\w-]{1,100}$/.test(v))fail('معر
 const dateOnly=v=>{if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v))fail('تاريخ غير صالح');return v};
 const today=()=>new Date().toISOString().slice(0,10);
 const image=v=>{if(!v)return '';if(typeof v==='string'&&((v.length<=450000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(v))||(v.length<=2000&&/^https:\/\//.test(v))))return v;fail('صورة غير صالحة')};
+function extraImages(o){const xs=o.images??[];if(!Array.isArray(xs)||xs.length>2)fail('صورتان إضافيتان فقط');const out=xs.map(image);if([o.image||'',...out].reduce((n,x)=>n+x.length,0)>850000)fail('حجم الصور كبير');return out;}
 function checkedItems(items){if(!Array.isArray(items)||!items.length||items.length>20)fail('الطلب يجب أن يحتوي على 1 إلى 20 صنفاً');const lines=items.map(x=>({id:validId(x.id),qty:number(x.qty,1,100)}));if(new Set(lines.map(x=>x.id)).size!==lines.length)fail('تكرار المنتج');return lines}
 export async function connect(config,update,toast){
  const app=initializeApp(config),auth=getAuth(app),db=getFirestore(app);
@@ -39,7 +40,7 @@ export async function connect(config,update,toast){
   let a=false;if(u){try{a=(await u.getIdTokenResult()).claims.admin===true}catch(e){err(e)}}
   if(g!==generation||auth.currentUser!==u)return;
   admin=a;update({nextAdmin:a});watchContent();if(!u)return;
-  stops.push(sub(a?col('orders'):query(col('orders'),where('customer','==',u.uid)),s=>{orders=list(s);emit()}));
+  stops.push(onSnapshot(a?col('orders'):query(col('orders'),where('customer','==',u.uid)),{includeMetadataChanges:true},s=>{orders=list(s);emit();if(!s.metadata.fromCache)update({orderSnapshot:true})},err));
   if(a){stops.push(sub(col('expenses'),s=>update({nextData:{expenses:list(s)}})),sub(col('customers'),s=>update({nextData:{customers:Object.fromEntries(s.docs.map(d=>[d.id,d.data()]))}})),sub(col('productCosts'),s=>{costs=Object.fromEntries(s.docs.map(d=>[d.id,d.data().cost]));emit()}),sub(col('orderCosts'),s=>{orderCosts=Object.fromEntries(s.docs.map(d=>[d.id,d.data().costs]));emit()}));}
   else stops.push(sub(ref('customers',u.uid),s=>update({nextData:{customers:{[u.uid]:s.data()||{count:0}}}})));
  });
@@ -80,7 +81,7 @@ export async function connect(config,update,toast){
   if(!admin||!auth.currentUser)fail('غير مصرح');
   const put=(k,v)=>setDoc(ref(k,validId(o.id)),v);
   if(kind==='product'){
-   const batch=writeBatch(db),id=validId(o.id);batch.set(ref('products',id),{name:text(o.name,100),price:number(o.price,1),description:text(o.description,1000),image:image(o.image),active:o.active===true,category:text(o.category,100),stock:number(o.stock)});batch.set(ref('productCosts',id),{cost:number(o.cost)});await batch.commit();
+   const batch=writeBatch(db),id=validId(o.id);batch.set(ref('products',id),{name:text(o.name,100),price:number(o.price,1),description:text(o.description,1000),image:image(o.image),images:extraImages(o),active:o.active===true,category:text(o.category,100),stock:number(o.stock)});batch.set(ref('productCosts',id),{cost:number(o.cost)});await batch.commit();
   }else if(kind==='content'&&o.collection==='offers'){if(o.start>o.end)fail('تاريخ غير صالح');await put('offers',{name:text(o.name,100),description:text(o.description,1000),image:image(o.image),active:o.active===true,productId:validId(o.productId),sale:number(o.sale,1),start:dateOnly(o.start),end:dateOnly(o.end),date:today()});}
   else if(kind==='entry'&&o.collection==='categories')await put('categories',{name:text(o.name,100)});
   else if(kind==='entry'&&o.collection==='coupons')await put('coupons',{code:text(o.code,40),percent:number(o.percent,1,100),end:dateOnly(o.end),active:true});
