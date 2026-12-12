@@ -44,6 +44,7 @@ header {
     height: 72px;
     object-fit: contain;
     display: block
+    
 }
 
 .brand-text {
@@ -929,4 +930,11 @@ dialog {
     .product img {
         height: 200px !important;
     }
+}
+.brand img {
+    border-radius: 50% !important;
+    overflow: hidden !important;
+}
+.footer-logo {
+    border-radius: 50% !important;
 }
