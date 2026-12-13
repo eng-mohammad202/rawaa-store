@@ -81,7 +81,7 @@ export async function connect(config,update,toast){
   if(!admin||!auth.currentUser)fail('غير مصرح');
   const put=(k,v)=>setDoc(ref(k,validId(o.id)),v);
   if(kind==='product'){
-   const batch=writeBatch(db),id=validId(o.id);batch.set(ref('products',id),{name:text(o.name,100),price:number(o.price,1),description:text(o.description,1000),image:image(o.image),images:extraImages(o),active:o.active===true,category:text(o.category,100),stock:number(o.stock)});batch.set(ref('productCosts',id),{cost:number(o.cost)});await batch.commit();
+   const batch=writeBatch(db),id=validId(o.id);batch.set(ref('products',id),{name:text(o.name,100),price:number(o.price,1),description:text(o.description,1000),image:image(o.image),images:extraImages(o),active:o.active===true,category:text(o.category,100),stock:number(o.stock),...(typeof o.createdAt==='string'&&Number.isFinite(Date.parse(o.createdAt))?{createdAt:o.createdAt}:{})});batch.set(ref('productCosts',id),{cost:number(o.cost)});await batch.commit();
   }else if(kind==='content'&&o.collection==='offers'){if(o.start>o.end)fail('تاريخ غير صالح');await put('offers',{name:text(o.name,100),description:text(o.description,1000),image:image(o.image),active:o.active===true,productId:validId(o.productId),sale:number(o.sale,1),start:dateOnly(o.start),end:dateOnly(o.end),date:today()});}
   else if(kind==='entry'&&o.collection==='categories')await put('categories',{name:text(o.name,100)});
   else if(kind==='entry'&&o.collection==='coupons')await put('coupons',{code:text(o.code,40),percent:number(o.percent,1,100),end:dateOnly(o.end),active:true});
@@ -92,7 +92,7 @@ export async function connect(config,update,toast){
    }else await deleteDoc(ref(o.collection,validId(o.id)));
   }else if(kind==='expense')await put('expenses',{note:text(o.note,500),amount:number(o.amount,1),date:dateOnly(o.date)});
   else if(kind==='discount')await setDoc(settings,{discount:number(o.value,0,100)},{merge:true});
-  else if(kind==='store'){let store={delivery:number(o.delivery),banner:image(o.banner)};for(const k of ['headline','description','whatsapp','instagram']){if(typeof o[k]!=='string'||o[k].length>1000)fail('بيانات غير صالحة');store[k]=o[k]}await setDoc(settings,{store},{merge:true});}
+  else if(kind==='store'){let store={delivery:number(o.delivery),usdRate:number(o.usdRate??0),banner:image(o.banner)};for(const k of ['headline','description','whatsapp','instagram']){if(typeof o[k]!=='string'||o[k].length>1000)fail('بيانات غير صالحة');store[k]=o[k]}await setDoc(settings,{store},{merge:true});}
   else if(['done','cancel','progress'].includes(kind))await orderAction(kind,o);
   else fail('إجراء غير معروف');
  }
