@@ -155,23 +155,85 @@ function modal(title,html,handler){
 }
 const completed=()=>user?Math.max(countFor(user.uid),Number(data.customers[user.uid]?.count)||0):0; const pending=()=>data.orders.filter(o=>sameCustomer(o)&&!['done','cancelled'].includes(o.status)).length; const effective=p=>{let o=data.offers.filter(o=>o.active&&o.productId===p.id&&o.end>=date().slice(0,10)&&o.start<=date().slice(0,10)&&o.sale>0&&o.sale<p.price);return Math.min(p.price,...o.map(x=>x.sale))}; const delivery=()=>Number(data.store?.delivery||0); const coupon=()=>data.coupons.find(c=>c.active&&c.code===couponCode&&c.end>=date().slice(0,10));
 const card=()=>`<div class="loyalty"><div class="tag">RAWAA REWARDS</div><h2>بطاقة رُواء للولاء</h2><p>${esc(user?.name||user?.email||'ضيف رُواء')}</p><div class="stamps">${Array.from({length:8},(_,i)=>`<div class="stamp ${i<completed()%8?'filled':''}">${i<completed()%8?'✓':i===7?'★':i+1}</div>`).join('')}</div><p>${completed()%8} / 8 — ${completed()%8===7?'خصمك جاهز للطلب القادم':'كل طلب مكتمل يقرّبك من مكافأتك'}</p><strong>خصم ${data.discount}% على الشراء الثامن</strong><p>طلبات بانتظار التأكيد: ${pending()} | إجمالي المشتريات المكتملة: ${completed()}</p><small>يضاف الختم فور تأكيد التسليم، ولا يحتسب الطلب الملغى.</small></div>`;
-function login(){
-  if(!remote&&(firebaseConfig||!localDemo))return toast('انتظر اتصال المتجر بالخادم ثم حاول مجدداً.');
-  modal(remote?'تسجيل الدخول / إنشاء حساب':'تسجيل زبون تجريبي',
-    remote
-      ? fields('email','البريد الإلكتروني','email','','required')+fields('password','كلمة المرور','password','','required minlength="6"')+`<label><span>نوع العملية</span><select name="mode"><option value="login">تسجيل الدخول</option><option value="register">إنشاء حساب</option></select></label>`
-      : fields('name','اسم الزبون','text','','required')+fields('phone','رقم الهاتف','tel','','required'),
-    async fd=>{
-      if(remote){
-        await remote.login({email:fd.get('email'),password:fd.get('password'),mode:fd.get('mode')})
-      }else{
-        user={uid:customerKey(fd.get('phone')),name:String(fd.get('name')).trim()};
-        localStorage.setItem(key+'-user',JSON.stringify(user));
-        toast('تم تسجيلك بنجاح');
-      }
-    }
-  );
+/* RAWAA V9 — Account experience; credentials stay with Firebase Authentication. */
+function accountError(error,mode){
+ const code=error?.code||'';
+ if(['auth/invalid-credential','auth/invalid-login-credentials','auth/wrong-password','auth/user-not-found'].includes(code))return 'البريد الإلكتروني أو كلمة المرور غير مطابقة. جرّب استعادة كلمة المرور إذا نسيتها.';
+ if(code==='auth/email-already-in-use')return 'هذا البريد مسجّل من قبل. سجّل الدخول أو استعد كلمة المرور.';
+ if(code==='auth/invalid-email')return 'تأكد من كتابة البريد الإلكتروني بشكل صحيح.';
+ if(code==='auth/weak-password'||code==='auth/password-does-not-meet-requirements')return 'اختر كلمة مرور أقوى تتوافق مع متطلبات الحساب.';
+ if(code==='auth/too-many-requests')return 'تم إجراء محاولات كثيرة. انتظر قليلاً ثم حاول مجدداً.';
+ if(code==='auth/network-request-failed')return 'تعذر الاتصال. تحقق من الإنترنت وأعد المحاولة.';
+ if(code==='auth/user-disabled')return 'الحساب معطّل. تواصل مع إدارة المتجر.';
+ if(['auth/operation-not-allowed','auth/unauthorized-domain','auth/invalid-api-key','auth/app-not-authorized'].includes(code))return 'خدمة الحسابات غير متاحة حالياً. تواصل مع إدارة المتجر.';
+ return mode==='reset'?'تعذر طلب رابط الاستعادة. حاول مجدداً بعد قليل.':'تعذر إتمام العملية. حاول مجدداً بعد قليل.';
 }
+function login(){
+ if(!remote&&(firebaseConfig||!localDemo))return toast('انتظر اتصال المتجر بالخادم ثم حاول مجدداً.');
+ if(!remote){
+  return modal('تسجيل زبون تجريبي',fields('name','اسم الزبون','text','','required')+fields('phone','رقم الهاتف','tel','','required'),async fd=>{
+   user={uid:customerKey(fd.get('phone')),name:String(fd.get('name')).trim()};
+   localStorage.setItem(key+'-user',JSON.stringify(user));toast('تم تسجيلك بنجاح');
+  });
+ }
+ if($('raw-account-dialog'))return;
+ const adminEntry=page==='admin';
+ const entry=remote;
+ let mode='login',email='',busy=false;
+ const el=document.createElement('dialog');el.id='raw-account-dialog';el.className='raw-account-dialog';el.setAttribute('aria-labelledby','raw-auth-heading');
+ el.innerHTML=`<div class="raw-auth-layout"><aside class="raw-auth-brand"><img class="raw-auth-photo" src="${esc(brandBanner())}" alt=""><div class="raw-auth-brand-inner"><div class="raw-auth-signature"><img class="raw-auth-logo" alt="شعار رُواء" src="${esc(brandLogo())}"><span>RAWAA<small>Gifts & Décor</small></span></div><div class="raw-auth-story"><div class="raw-auth-divider"></div><h2>لكل هدية<br>حكاية.</h2><p>ورد وهدايا، ولحظات تُحفظ في الذاكرة.</p></div></div></aside><section class="raw-auth-content"><div class="raw-auth-top"><div class="raw-auth-mobile-brand"><img class="raw-auth-logo" alt="" src="${esc(brandLogo())}"><strong>RAWAA <small>رُواء</small></strong></div><button type="button" class="raw-auth-close" data-auth-close aria-label="العودة إلى المتجر">×</button></div><div class="raw-auth-form-wrap"></div><div class="raw-auth-footer">رُواء · هدايا وديكور <span>إدلب، سوريا</span></div></section></div>`;
+ for(const img of el.querySelectorAll('.raw-auth-logo'))img.addEventListener('error',()=>{if(!img.dataset.fallback){img.dataset.fallback='1';img.src='./assets/logo-rawaa-r.png';}else img.hidden=true;});
+ el.querySelector('.raw-auth-photo').addEventListener('error',e=>e.currentTarget.hidden=true);
+ const wrap=el.querySelector('.raw-auth-form-wrap');
+ const emailField=()=>`<label for="raw-auth-email">البريد الإلكتروني</label><input id="raw-auth-email" name="email" type="email" inputmode="email" autocomplete="email" dir="ltr" placeholder="name@example.com" required value="${esc(email)}">`;
+ function paint(){
+  const reg=mode==='register',reset=mode==='reset';
+  wrap.innerHTML=`${reset?'<button type="button" data-auth-mode="login" class="raw-auth-text raw-auth-back">← العودة لتسجيل الدخول</button>':adminEntry?'<p class="raw-auth-admin-label">حساب الإدارة</p>':`<div class="raw-auth-tabs" aria-label="خيارات الحساب"><button type="button" data-auth-mode="login" aria-pressed="${!reg}" class="${!reg?'active':''}">تسجيل الدخول</button><button type="button" data-auth-mode="register" aria-pressed="${reg}" class="${reg?'active':''}">إنشاء حساب</button></div>`}
+   <h1 id="raw-auth-heading">${reset?'نسيت كلمة المرور؟':reg?'أهلاً بك في رُواء':adminEntry?'تسجيل دخول المدير':'أهلاً بعودتك'}</h1>
+   <p class="raw-auth-intro">${reset?'أدخل بريدك، وسنرسل رابطاً لتعيين كلمة مرور جديدة.':reg?'أنشئ حسابك وتابع هداياك وطلباتك.':'سجّل الدخول لتتابع طلباتك ومكافآت رُواء.'}</p>
+   <form class="raw-auth-form">${emailField()}${reset?'':`<label for="raw-auth-password">كلمة المرور</label><div class="raw-auth-password"><input id="raw-auth-password" name="password" type="password" dir="ltr" autocomplete="${reg?'new-password':'current-password'}" placeholder="••••••••" required ${reg?'minlength="6"':''}><button type="button" data-auth-toggle="raw-auth-password" aria-label="إظهار كلمة المرور" aria-pressed="false">إظهار</button></div>${reg?`<small class="raw-auth-hint">6 أحرف على الأقل.</small><label for="raw-auth-confirm">تأكيد كلمة المرور</label><div class="raw-auth-password"><input id="raw-auth-confirm" name="confirm" type="password" autocomplete="new-password" dir="ltr" placeholder="••••••••" required minlength="6"><button type="button" data-auth-toggle="raw-auth-confirm" aria-label="إظهار تأكيد كلمة المرور" aria-pressed="false">إظهار</button></div>`:'<button type="button" data-auth-mode="reset" class="raw-auth-text raw-auth-forgot">نسيت كلمة المرور؟</button>'}`}
+   <div class="raw-auth-feedback" role="status" aria-live="polite" hidden></div><button class="raw-auth-submit" type="submit">${reset?'إرسال رابط الاستعادة':reg?'إنشاء حساب':'تسجيل الدخول'} <span aria-hidden="true">←</span></button></form>${!reset&&!adminEntry?`<p class="raw-auth-switch">${reg?'لديك حساب بالفعل؟':'ليس لديك حساب؟'} <button type="button" class="raw-auth-text" data-auth-mode="${reg?'login':'register'}">${reg?'سجّل الدخول':'أنشئ حساباً'}</button></p>`:''}`;
+  wrap.querySelector('form').addEventListener('submit',submit);
+ }
+ function showFeedback(message,success=false){
+  const target=wrap.querySelector('.raw-auth-feedback');target.hidden=false;target.classList.toggle('success',success);target.textContent=message;
+ }
+ function setBusy(value){
+  busy=value;
+  for(const b of el.querySelectorAll('button'))b.disabled=value;
+  const submitButton=wrap.querySelector('.raw-auth-submit');
+  if(value)submitButton.textContent=mode==='reset'?'جارٍ إرسال الطلب…':'جارٍ الاتصال…';
+  else submitButton.textContent=mode==='reset'?'إرسال رابط الاستعادة ←':mode==='register'?'إنشاء حساب ←':'تسجيل الدخول ←';
+ }
+ async function submit(event){
+  event.preventDefault();if(busy)return;
+  const f=new FormData(event.currentTarget);email=String(f.get('email')||'').trim();
+  const password=String(f.get('password')||''); // Don't trim passwords.
+  if(mode==='register'&&password!==f.get('confirm')){showFeedback('كلمتا المرور غير متطابقتين.');wrap.querySelector('#raw-auth-confirm').focus();return;}
+  setBusy(true);wrap.querySelector('.raw-auth-feedback').hidden=true;
+  try{
+   if(mode==='reset'){
+    if(typeof entry.resetPassword!=='function')throw new Error('reset unavailable');
+    try{await entry.resetPassword(email);}catch(e){if(e?.code!=='auth/user-not-found')throw e;}
+    showFeedback('إذا كان البريد مرتبطاً بحساب، سيصلك رابط الاستعادة. تحقق من بريدك ومن مجلد الرسائل غير المرغوب فيها.',true);
+   }else{
+    await entry.login({email,password,mode});
+    el.close();toast(mode==='register'?'تم إنشاء حسابك بنجاح':'أهلاً بك في رُواء',true);scheduleRender();
+   }
+  }catch(error){showFeedback(accountError(error,mode));}
+  finally{if(el.open)setBusy(false);}
+ }
+ el.addEventListener('click',event=>{
+  const b=event.target.closest('button');if(!b||busy)return;
+  if(b.hasAttribute('data-auth-close')){el.close();return;}
+  if(b.dataset.authMode){email=wrap.querySelector('#raw-auth-email')?.value.trim()||email;mode=b.dataset.authMode;paint();wrap.querySelector('#raw-auth-email').focus();return;}
+  if(b.dataset.authToggle){const input=el.querySelector('#'+b.dataset.authToggle);const show=input.type==='password';input.type=show?'text':'password';b.textContent=show?'إخفاء':'إظهار';b.setAttribute('aria-pressed',String(show));b.setAttribute('aria-label',show?'إخفاء كلمة المرور':'إظهار كلمة المرور');}
+ });
+ el.addEventListener('cancel',e=>{if(busy)e.preventDefault()});
+ el.addEventListener('close',()=>{document.body.classList.remove('raw-auth-open');el.remove();},{once:true});
+ document.body.append(el);paint();document.body.classList.add('raw-auth-open');el.showModal();
+}
+
 const detailsId=new URLSearchParams(location.search).get('id');
 let galleryIndex=0;
 function galleryImages(p){return [...new Set([p.image,...(Array.isArray(p.images)?p.images:[])].filter(Boolean))]}
@@ -632,7 +694,7 @@ function mountUnifiedFooter(){
 }
 
 async function boot(){
- const extra=document.createElement('link');extra.rel='stylesheet';extra.href='features.css?v=18-compact';document.head.append(extra);
+ const extra=document.createElement('link');extra.rel='stylesheet';extra.href='features.css?v=19-account';document.head.append(extra);
   mountUnifiedFooter();
   try{cart=JSON.parse(sessionStorage.getItem(key+'-cart'))||{}}catch{}
   if(firebaseConfig){
@@ -642,7 +704,7 @@ async function boot(){
     window.addEventListener('offline',()=>{if(cataloguePage()){catalogReady=false;catalogSlow=true;cachedCatalog=data.products.length>0;scheduleRender();}});
     window.addEventListener('online',()=>{if(cataloguePage()&&!catalogReady)scheduleRender();});
     try{
-      const {connect}=await import('./firebase.js?v=17-footer');
+      const {connect}=await import('./firebase.js?v=19-account');
       remote=await connect(firebaseConfig,receiveUpdate,toast);
     }catch(e){connectionError=true;catalogError=true;console.error(e);if(cataloguePage()){render();}else main.innerHTML='<div class="panel"><h2>تعذر الاتصال بالمتجر</h2><button id="retryCatalog">إعادة المحاولة</button></div>';return}
   }else if(localDemo)localLoad();else {data.products=samples.map(p=>({...p,stock:20,cost:0}));normalizeCategories();admin=false;user=null;}

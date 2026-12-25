@@ -1,5 +1,5 @@
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
-import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,signOut} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
+import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,signOut,sendPasswordResetEmail} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
 import {getFirestore,collection,doc,onSnapshot,query,where,addDoc,setDoc,deleteDoc,writeBatch,runTransaction,getDocsFromServer,serverTimestamp,orderBy,limit} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
 const fail=m=>{throw new Error(m)};
 const text=(v,max)=>{if(typeof v!=='string'||!v.trim()||v.length>max)fail('بيانات نصية غير صالحة');return v.trim()};
@@ -12,6 +12,7 @@ function extraImages(o){const xs=o.images??[];if(!Array.isArray(xs)||xs.length>2
 function checkedItems(items){if(!Array.isArray(items)||!items.length||items.length>20)fail('الطلب يجب أن يحتوي على 1 إلى 20 صنفاً');const lines=items.map(x=>({id:validId(x.id),qty:number(x.qty,1,100)}));if(new Set(lines.map(x=>x.id)).size!==lines.length)fail('تكرار المنتج');return lines}
 export async function connect(config,update,toast){
  const app=initializeApp(config),auth=getAuth(app),db=getFirestore(app);
+ auth.languageCode='ar';
  const col=k=>collection(db,k),ref=(k,id)=>doc(db,k,id),settings=ref('settings','store');
  let stops=[],contentStops=[],admin=false,products=[],orders=[],costs={},orderCosts={},generation=0,contentGeneration=0;
  const err=e=>toast(e.message||String(e));
@@ -169,5 +170,5 @@ export async function connect(config,update,toast){
    }else fail('تغيرت حالة التقييم، حدّث الصفحة');
   });
  }
- return {login:async f=>{if(f.mode==='register')await createUserWithEmailAndPassword(auth,f.email,f.password);else await signInWithEmailAndPassword(auth,f.email,f.password)},logout:()=>signOut(auth),order,mutate,publicReviews,submitReview,reviewQueue,moderateReview};
+ return {login:async f=>{const email=String(f.email||'').trim();if(f.mode==='register')await createUserWithEmailAndPassword(auth,email,f.password);else await signInWithEmailAndPassword(auth,email,f.password)},resetPassword:email=>sendPasswordResetEmail(auth,String(email||'').trim()),logout:()=>signOut(auth),order,mutate,publicReviews,submitReview,reviewQueue,moderateReview};
 }
