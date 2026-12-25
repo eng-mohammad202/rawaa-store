@@ -1,6 +1,6 @@
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,signOut} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
-import {getFirestore,collection,doc,onSnapshot,query,where,addDoc,setDoc,deleteDoc,writeBatch,runTransaction,getDocsFromServer,serverTimestamp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
+import {getFirestore,collection,doc,onSnapshot,query,where,addDoc,setDoc,deleteDoc,writeBatch,runTransaction,getDocsFromServer,serverTimestamp,orderBy,limit} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
 const fail=m=>{throw new Error(m)};
 const text=(v,max)=>{if(typeof v!=='string'||!v.trim()||v.length>max)fail('بيانات نصية غير صالحة');return v.trim()};
 const number=(v,min=0,max=100000000)=>{if(!Number.isSafeInteger(v)||v<min||v>max)fail('رقم غير صالح');return v};
@@ -13,12 +13,12 @@ function checkedItems(items){if(!Array.isArray(items)||!items.length||items.leng
 export async function connect(config,update,toast){
  const app=initializeApp(config),auth=getAuth(app),db=getFirestore(app);
  const col=k=>collection(db,k),ref=(k,id)=>doc(db,k,id),settings=ref('settings','store');
- let stops=[],contentStops=[],admin=false,products=[],orders=[],costs={},orderCosts={},generation=0;
+ let stops=[],contentStops=[],admin=false,products=[],orders=[],costs={},orderCosts={},generation=0,contentGeneration=0;
  const err=e=>toast(e.message||String(e));
  const sub=(r,cb)=>onSnapshot(r,cb,err);
  const list=s=>s.docs.map(d=>({...d.data(),id:d.id}));
  const visible=(k,a)=>a?col(k):query(col(k),where('active','==',true));
- function emit(){
+ function emit(includeProducts=true,extra={}){
   const pp=products.map(p=>({...p,cost:admin?(costs[p.id]??p.cost??0):0}));
   const oo=orders.map(o=>{
    const date=o.createdAt?.toDate?.().toISOString()||o.date||new Date().toISOString();
@@ -27,22 +27,57 @@ export async function connect(config,update,toast){
    else lines=lines.map(l=>({...l,cost:admin?(orderCosts[o.id]?.[l.id]??l.cost??0):0}));
    return {...o,date,lines};
   }).sort((a,b)=>b.date.localeCompare(a.date));
-  update({nextData:{products:pp,orders:oo}});
+  update({nextData:{...(includeProducts?{products:pp}:{}),orders:oo},...extra});
  }
- function watchContent(){contentStops.forEach(f=>f());contentStops=[sub(visible('products',admin),s=>{products=list(s);emit()}),...['offers','coupons'].map(k=>sub(visible(k,admin),s=>update({nextData:{[k]:list(s)}})))];}
+ function watchContent(){
+  const g=++contentGeneration,a=admin;
+  contentStops.forEach(f=>f());contentStops=[];
+  for(const k of ['products','offers','coupons']){
+   const off=onSnapshot(visible(k,a),{includeMetadataChanges:true},s=>{
+    if(g!==contentGeneration)return;
+    // Do not replace a previously visible catalogue with a temporary empty SDK cache.
+    if(s.metadata.fromCache){
+     if(k==='products')update({catalogState:'waiting'});
+     return;
+    }
+    if(k==='products'){
+     products=list(s);
+     emit(true,{catalogState:'ready',...(!a?{publicSnapshot:'products'}:{})});
+    }else update({nextData:{[k]:list(s)},...(!a&&k==='offers'?{publicSnapshot:'offers'}:{})});
+   },e=>{if(g!==contentGeneration)return;if(k==='products')update({catalogState:'error'});err(e);});
+   contentStops.push(off);
+  }
+ }
  watchContent();
- sub(col('categories'),s=>update({nextData:{categories:list(s)}}));
- sub(settings,s=>update({nextData:{discount:s.data()?.discount??10,store:s.data()?.store||{}}}));
+ function publicSub(ref,make,key){
+  return onSnapshot(ref,{includeMetadataChanges:true},s=>{if(!s.metadata.fromCache)update({nextData:make(s),publicSnapshot:key});},err);
+ }
+ publicSub(col('categories'),s=>({categories:list(s)}),'categories');
+ publicSub(settings,s=>({discount:s.data()?.discount??10,store:s.data()?.store||{}}),'store');
  onAuthStateChanged(auth,async u=>{
-  const g=++generation;stops.forEach(f=>f());stops=[];contentStops.forEach(f=>f());contentStops=[];
-  admin=false;products=[];orders=[];costs={};orderCosts={};
-  update({nextUser:u?{uid:u.uid,email:u.email}:null,nextAdmin:false,nextData:{products:[],offers:[],coupons:[],orders:[],expenses:[],customers:{}}});
+  const g=++generation;stops.forEach(f=>f());stops=[];
+  const oldAdmin=admin;admin=false;orders=[];costs={};orderCosts={};
+  // On logout/role change immediately remove private and inactive data.
+  if(oldAdmin){
+   products=products.filter(p=>p.active).map(({cost,...p})=>p);
+   update({nextData:{products,offers:[],coupons:[]},catalogState:'waiting'});
+   watchContent();
+  }
+  update({nextUser:u?{uid:u.uid,email:u.email}:null,nextAdmin:false,authResolved:false,nextData:{orders:[],expenses:[],customers:{}}});
   let a=false;if(u){try{a=(await u.getIdTokenResult()).claims.admin===true}catch(e){err(e)}}
   if(g!==generation||auth.currentUser!==u)return;
-  admin=a;update({nextAdmin:a});watchContent();if(!u)return;
-  stops.push(onSnapshot(a?col('orders'):query(col('orders'),where('customer','==',u.uid)),{includeMetadataChanges:true},s=>{orders=list(s);emit();if(!s.metadata.fromCache)update({orderSnapshot:true})},err));
-  if(a){stops.push(sub(col('expenses'),s=>update({nextData:{expenses:list(s)}})),sub(col('customers'),s=>update({nextData:{customers:Object.fromEntries(s.docs.map(d=>[d.id,d.data()]))}})),sub(col('productCosts'),s=>{costs=Object.fromEntries(s.docs.map(d=>[d.id,d.data().cost]));emit()}),sub(col('orderCosts'),s=>{orderCosts=Object.fromEntries(s.docs.map(d=>[d.id,d.data().costs]));emit()}));}
-  else stops.push(sub(ref('customers',u.uid),s=>update({nextData:{customers:{[u.uid]:s.data()||{count:0}}}})));
+  admin=a;
+  update({nextAdmin:a,authResolved:true});
+  // Public data was already subscribed before Auth finished; do not restart for guests or customers.
+  if(a)watchContent();
+  if(!u)return;
+  stops.push(onSnapshot(a?col('orders'):query(col('orders'),where('customer','==',u.uid)),{includeMetadataChanges:true},s=>{if(g!==generation)return;orders=list(s);emit(false,!s.metadata.fromCache?{orderSnapshot:true}:{})},err));
+  if(a){
+   stops.push(sub(col('expenses'),s=>{if(g===generation)update({nextData:{expenses:list(s)}})}),
+    sub(col('customers'),s=>{if(g===generation)update({nextData:{customers:Object.fromEntries(s.docs.map(d=>[d.id,d.data()]))}})}),
+    sub(col('productCosts'),s=>{if(g===generation){costs=Object.fromEntries(s.docs.map(d=>[d.id,d.data().cost]));emit()}}),
+    sub(col('orderCosts'),s=>{if(g===generation){orderCosts=Object.fromEntries(s.docs.map(d=>[d.id,d.data().costs]));emit(false)}}));
+  }else stops.push(sub(ref('customers',u.uid),s=>{if(g===generation)update({nextData:{customers:{[u.uid]:s.data()||{count:0}}}})}));
  });
  async function order(f,items){
   if(!auth.currentUser)fail('سجّل الدخول أولاً');
@@ -81,7 +116,7 @@ export async function connect(config,update,toast){
   if(!admin||!auth.currentUser)fail('غير مصرح');
   const put=(k,v)=>setDoc(ref(k,validId(o.id)),v);
   if(kind==='product'){
-   const batch=writeBatch(db),id=validId(o.id);batch.set(ref('products',id),{name:text(o.name,100),price:number(o.price,1),description:text(o.description,1000),image:image(o.image),images:extraImages(o),active:o.active===true,category:text(o.category,100),stock:number(o.stock)});batch.set(ref('productCosts',id),{cost:number(o.cost)});await batch.commit();
+   const batch=writeBatch(db),id=validId(o.id);batch.set(ref('products',id),{name:text(o.name,100),price:number(o.price,1),description:text(o.description,1000),image:image(o.image),images:extraImages(o),active:o.active===true,category:text(o.category,100),stock:number(o.stock),createdAt:products.find(p=>p.id===id)?.createdAt||new Date().toISOString()});batch.set(ref('productCosts',id),{cost:number(o.cost)});await batch.commit();
   }else if(kind==='content'&&o.collection==='offers'){if(o.start>o.end)fail('تاريخ غير صالح');await put('offers',{name:text(o.name,100),description:text(o.description,1000),image:image(o.image),active:o.active===true,productId:validId(o.productId),sale:number(o.sale,1),start:dateOnly(o.start),end:dateOnly(o.end),date:today()});}
   else if(kind==='entry'&&o.collection==='categories')await put('categories',{name:text(o.name,100)});
   else if(kind==='entry'&&o.collection==='coupons')await put('coupons',{code:text(o.code,40),percent:number(o.percent,1,100),end:dateOnly(o.end),active:true});
@@ -105,5 +140,34 @@ export async function connect(config,update,toast){
   else if(['done','cancel','progress'].includes(kind))await orderAction(kind,o);
   else fail('إجراء غير معروف');
  }
- return {login:async f=>{if(f.mode==='register')await createUserWithEmailAndPassword(auth,f.email,f.password);else await signInWithEmailAndPassword(auth,f.email,f.password)},logout:()=>signOut(auth),order,mutate};
+ async function publicReviews(productId){
+  return list(await getDocsFromServer(query(collection(db,'productReviews',validId(productId),'public'),orderBy('createdAt','desc'),limit(50))));
+ }
+ async function submitReview(o){
+  if(!auth.currentUser||admin)fail('سجّل الدخول كزبون أولاً');
+  const orderId=validId(o.orderId),productId=validId(o.productId),id=orderId+'~'+productId;
+  await setDoc(ref('reviewRequests',id),{orderId,productId,customer:auth.currentUser.uid,lineIndex:number(o.lineIndex,0,19),rating:number(o.rating,1,5),text:text(o.text,500),name:text(o.name,60),status:'pending',createdAt:serverTimestamp()});
+ }
+ async function reviewQueue(){
+  if(!admin||!auth.currentUser)fail('غير مصرح');
+  const results=await Promise.all(['pending','approved'].map(status=>getDocsFromServer(query(col('reviewRequests'),where('status','==',status),limit(60)))));
+  return results.flatMap(list).sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0));
+ }
+ async function moderateReview(id,action){
+  if(!admin||!auth.currentUser||!/^[-_a-zA-Z0-9]{1,100}~[-_a-zA-Z0-9]{1,100}$/.test(id))fail('غير مصرح');
+  const request=ref('reviewRequests',id);
+  await runTransaction(db,async t=>{
+   const snap=await t.get(request),r=snap.data();if(!r)fail('التقييم غير موجود');
+   if(action==='approve'&&r.status==='pending'){
+    const target=doc(collection(db,'productReviews',validId(r.productId),'public'));
+    t.set(target,{name:text(r.name,60),rating:number(r.rating,1,5),text:text(r.text,500),createdAt:serverTimestamp()});
+    t.update(request,{status:'approved',publicId:target.id});
+   }else if(action==='reject'&&r.status==='pending')t.update(request,{status:'rejected'});
+   else if(action==='hide'&&r.status==='approved'){
+    t.delete(doc(db,'productReviews',validId(r.productId),'public',validId(r.publicId)));
+    t.update(request,{status:'hidden'});
+   }else fail('تغيرت حالة التقييم، حدّث الصفحة');
+  });
+ }
+ return {login:async f=>{if(f.mode==='register')await createUserWithEmailAndPassword(auth,f.email,f.password);else await signInWithEmailAndPassword(auth,f.email,f.password)},logout:()=>signOut(auth),order,mutate,publicReviews,submitReview,reviewQueue,moderateReview};
 }
